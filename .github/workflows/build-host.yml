@@ -107,6 +107,23 @@ jobs:
           set -o pipefail
           cmake --build build --target nxhost -j"$(nproc)" 2>&1 | tee build.log
 
+      - name: Strip
+        if: always()
+        run: |
+          set -euo pipefail
+          f=build/libnxhost.so
+          [ -f "$f" ] || { echo "no .so to strip"; exit 0; }
+          strip="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip"
+          before=$(wc -c < "$f")
+          if [ -x "$strip" ]; then
+            # The release host is stripped (-O1 -g would otherwise leave 91 MB of debug info).
+            "$strip" --strip-unneeded "$f"
+            echo "stripped $before -> $(wc -c < "$f") bytes"
+          else
+            echo "no llvm-strip at $strip"
+          fi
+          echo "stripped_bytes=$(wc -c < "$f")" >> out_strip.txt 2>/dev/null || true
+
       - name: Collect
         if: always()
         run: |
