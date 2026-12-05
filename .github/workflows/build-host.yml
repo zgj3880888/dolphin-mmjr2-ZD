@@ -1,16 +1,20 @@
-# Cloud build of peanuts' libnxhost.so carrying PR #1362 (sampler2DMS depth resolves).
+# Cloud build of peanuts' libnxhost.so with PR #1362's multisample depth resolve.
 #
 # Why this repo: it is an empty scratch repo. The upstream source is not forked;
-# the job downloads dev-0.1.11 from codeload, overwrites the two files PR #1362
-# touches with the PR head versions (raw.githubusercontent), then builds the
-# generic host for arm64-v8a with the NDK.
+# the job downloads a release tag from codeload, overwrites the two files the fix
+# lives in with the copies under patched/ (PR #1362 ported onto that tag's
+# vka_exec.c), then builds the generic host for arm64-v8a with the NDK.
+#
+# patched/vka_depthcopy_spv.h is PR #1362's header verbatim: it adds the
+# sampler2DMS fragment shader vka_depthresolve_frag next to vka_depthcopy_frag.
+# patched/vka_exec.c is that release's vka_exec.c with the PR's five hunks
+# applied by hand (key dcp_pipeline by (format, ms), use the MS shader, route a
+# multisample DEPTH -> single-sample DEPTH copy through t2t_depth_draw instead of
+# the old "depth resolve is not on Vulkan yet" stub).
 #
 # The result is committed back to this same branch instead of uploaded as an
 # artifact, because artifact downloads need authentication while repository
 # files do not: out/libnxhost.so can be fetched anonymously afterwards.
-#
-# The PR's real symbols are t2t_depth_draw + vka_depthresolve_frag (the PR prose
-# calls it "vka_depthcopy_draw", a name that does not exist in the code).
 name: build-libnxhost
 
 on:
@@ -26,8 +30,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  REF: dev-0.1.11
-  PR: "1362"
+  REF: v0.1.9-1
   NDK_URL: https://dl.google.com/android/repository/android-ndk-r27c-linux.zip
 
 defaults:
@@ -52,28 +55,32 @@ jobs:
         run: |
           set -euo pipefail
           curl -sSL --retry 3 -o /tmp/src.zip \
-            "https://codeload.github.com/igawa6/peanuts-native/zip/refs/heads/${REF}"
+            "https://codeload.github.com/igawa6/peanuts-native/zip/refs/tags/${REF}"
           ls -l /tmp/src.zip
           unzip -q /tmp/src.zip -d /tmp/x
-          mv "/tmp/x/peanuts-native-${REF}" src
+          moved=$(find /tmp/x -maxdepth 1 -mindepth 1 -type d | head -1)
+          mv "$moved" src
           rm -rf /tmp/src.zip /tmp/x
           echo "source bytes: $(du -sb src | cut -f1)"
           df -h / | tail -1
 
-      - name: Apply PR #${{ env.PR }} files
+      - name: Apply the patched files
         run: |
           set -euo pipefail
-          base="https://raw.githubusercontent.com/igawa6/peanuts-native/refs/pull/${PR}/head"
-          for f in dm/gfx/vk_android/vka_exec.c dm/gfx/vk_android/vka_depthcopy_spv.h; do
-            curl -sSL --retry 3 --fail -o "src/$f" "$base/$f"
-            echo "$f -> $(wc -c < "src/$f") bytes  $(sha256sum "src/$f" | cut -d' ' -f1)"
-          done
-          # The fix must be present in both files, or the PR did not land.
-          a=$(grep -c 'vka_depthresolve_frag' src/dm/gfx/vk_android/vka_exec.c || true)
-          b=$(grep -c 'vka_depthresolve_frag' src/dm/gfx/vk_android/vka_depthcopy_spv.h || true)
-          echo "vka_depthresolve_frag: exec=$a header=$b"
-          test "$a" -gt 0
-          test "$b" -gt 0
+          a=src/dm/gfx/vk_android/vka_exec.c
+          b=src/dm/gfx/vk_android/vka_depthcopy_spv.h
+          echo "upstream vka_exec.c      $(wc -c < $a) $(sha256sum $a | cut -d' ' -f1)"
+          echo "upstream depthcopy_spv.h $(wc -c < $b) $(sha256sum $b | cut -d' ' -f1)"
+          cp patched/vka_exec.c "$a"
+          cp patched/vka_depthcopy_spv.h "$b"
+          echo "patched  vka_exec.c      $(wc -c < $a) $(sha256sum $a | cut -d' ' -f1)"
+          echo "patched  depthcopy_spv.h $(wc -c < $b) $(sha256sum $b | cut -d' ' -f1)"
+          # The fix must be present in both, and the old stub must be gone.
+          test "$(grep -c 'vka_depthresolve_frag' $a)" -eq 1
+          test "$(grep -c 'vka_depthresolve_frag' $b)" -eq 1
+          test "$(grep -c 'depth resolve is not on Vulkan yet' $a)" -eq 0
+          test "$(grep -c 'dcp_pipeline(d->f.vk, is_ms)' $a)" -eq 1
+          echo "guards ok"
 
       - name: Install NDK r27c
         run: |
@@ -122,7 +129,6 @@ jobs:
           else
             echo "no llvm-strip at $strip"
           fi
-          echo "stripped_bytes=$(wc -c < "$f")" >> out_strip.txt 2>/dev/null || true
 
       - name: Collect
         if: always()
@@ -130,7 +136,6 @@ jobs:
           mkdir -p out
           {
             echo "ref=${REF}"
-            echo "pr=${PR}"
             echo "commit=${GITHUB_SHA}"
             echo "run=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
             for f in dm/gfx/vk_android/vka_exec.c dm/gfx/vk_android/vka_depthcopy_spv.h; do
