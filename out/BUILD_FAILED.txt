@@ -1,2 +1,0 @@
-===== configure.log (tail) =====
-===== build.log (tail) =====
