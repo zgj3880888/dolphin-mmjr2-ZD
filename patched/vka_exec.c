@@ -1215,6 +1215,15 @@ static int t2t_depth_draw(vka_img *s, vka_img *d, VkImageSubresourceLayers ss, V
 // recorder's earlier comment came from) or before any SetRenderTargets bound a depth target. Mortal Kombat 1 resolves its 4x depth about once a frame, before the effects
 // that fade by depth draw (Kano's eye laser, a Kameo's flame hands): without it they read a depth of zero and were invisible whole
 static void depth_resolve(void) {
+    // PEANUTS(diagnostic): every 600th call, and the first four, so a run of any length shows what the resolve sees (logcat's ring drops the early ones)
+    static _Atomic int dn;
+    int k = atomic_fetch_add(&dn, 1);
+    if (k < 4 || k % 600 == 0) {
+        vka_img *si = (g_cb && S.has_rt && S.rt.depth) ? vka_tex_get(S.rt.depth, g_cb) : NULL;
+        VLOG("RESOLVEDBG #%d: g_cb=%p has_rt=%d depth=%p img=%p samples=%u aspect=%#x %ux%u fmt=%d layers=%u depthdim=%d",
+             k + 1, (void *)g_cb, S.has_rt, (void *)S.rt.depth, (void *)si, si ? si->samples : 0, si ? si->aspect : 0,
+             si ? si->w : 0, si ? si->h : 0, si ? si->f.vk : -1, si ? si->layers : 0, si ? si->depth : 0);
+    }
     if (!g_cb || !S.has_rt || !S.rt.depth) return;
     vka_img *s = vka_tex_get(S.rt.depth, g_cb);
     if (!s || s->samples <= 1 || s->aspect != VK_IMAGE_ASPECT_DEPTH_BIT) return;

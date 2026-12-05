@@ -3830,6 +3830,11 @@ static VkImageView id_view(int id, VkCommandBuffer cb, uint8_t dim, int storage,
             pthread_mutex_lock(&g_tmu); rv->holds++; im_unhold_locked(im); pthread_mutex_unlock(&g_tmu);
             im = rv;
         } else {
+            // PEANUTS(diagnostic): how often a bound sample is refused for the sample count, and what the image is
+            static _Atomic int nd;
+            if (atomic_fetch_add(&nd, 1) < 8)
+                VLOG("NOVIEW: texture serial %llu samples %u aspect %#x %ux%u, bound as a %s sample (dim %#x): refused", (unsigned long long)im->serial, im->samples, im->aspect,
+                     im->w, im->h, (dim & DMSH_VK_DIM_MS) ? "multisample" : "plain 2D", dim);
             pthread_mutex_lock(&g_tmu); im_unhold_locked(im); pthread_mutex_unlock(&g_tmu);
             return VK_NULL_HANDLE;
         }
