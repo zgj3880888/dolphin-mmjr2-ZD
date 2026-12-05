@@ -1,0 +1,132 @@
+# Cloud build of peanuts' libnxhost.so carrying PR #1362 (sampler2DMS depth resolves).
+#
+# Why this repo: it is an empty scratch repo. The upstream source is not forked;
+# the job downloads dev-0.1.11 from codeload, overwrites the two files PR #1362
+# touches with the PR head versions (raw.githubusercontent), then builds the
+# generic host for arm64-v8a with the NDK.
+#
+# The result is committed back to this same branch instead of uploaded as an
+# artifact, because artifact downloads need authentication while repository
+# files do not: out/libnxhost.so can be fetched anonymously afterwards.
+name: build-libnxhost
+
+on:
+  push:
+    branches: [ peanuts-hbuild ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  REF: dev-0.1.11
+  PR: "1362"
+  NDK_URL: https://dl.google.com/android/repository/android-ndk-r27c-linux.zip
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: true
+
+      - name: Disk before
+        run: df -h / | tail -1
+
+      - name: Fetch upstream source (${{ env.REF }})
+        run: |
+          set -euo pipefail
+          curl -sSL --retry 3 -o /tmp/src.zip \
+            "https://codeload.github.com/igawa6/peanuts-native/zip/refs/heads/${REF}"
+          ls -l /tmp/src.zip
+          unzip -q /tmp/src.zip -d /tmp/x
+          mv "/tmp/x/peanuts-native-${REF}" src
+          rm -rf /tmp/src.zip /tmp/x
+          echo "source bytes: $(du -sb src | cut -f1)"
+
+      - name: Apply PR #${{ env.PR }} files
+        run: |
+          set -euo pipefail
+          base="https://raw.githubusercontent.com/igawa6/peanuts-native/refs/pull/${PR}/head"
+          for f in dm/gfx/vk_android/vka_exec.c dm/gfx/vk_android/vka_depthcopy_spv.h; do
+            curl -sSL --retry 3 -o "src/$f" "$base/$f"
+            echo "$f -> $(wc -c < "src/$f") bytes  sha256=$(sha256sum "src/$f" | cut -d' ' -f1)"
+          done
+          # The fix must be present: a count of 0 means the PR file did not land.
+          n=$(grep -c 'depthcopy_draw' src/dm/gfx/vk_android/vka_exec.c || true)
+          echo "depthcopy_draw occurrences: $n"
+          test "$n" -gt 0
+
+      - name: Install NDK r27c
+        run: |
+          set -euo pipefail
+          curl -sSL --retry 3 -o /tmp/ndk.zip "$NDK_URL"
+          ls -l /tmp/ndk.zip
+          unzip -q /tmp/ndk.zip -d /opt
+          rm -rf /tmp/ndk.zip
+          echo "NDK=/opt/android-ndk-r27c" >> "$GITHUB_ENV"
+          ls /opt/android-ndk-r27c/build/cmake/android.toolchain.cmake
+
+      - name: Configure
+        run: |
+          set -euo pipefail
+          cmake --version | head -1
+          ninja --version
+          python3 --version
+          cmake -S src/android/host -B build -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=arm64-v8a \
+            -DANDROID_PLATFORM=33 \
+            -DNX_GENERIC_HOST=ON \
+            -DCMAKE_BUILD_TYPE=Release 2>&1 | tee configure.log
+
+      - name: Build nxhost
+        run: |
+          set -o pipefail
+          cmake --build build --target nxhost -j"$(nproc)" 2>&1 | tee build.log
+          echo "build exit: ${PIPESTATUS[0]}"
+
+      - name: Collect
+        if: always()
+        run: |
+          mkdir -p out
+          echo "ref=${REF}"            >  out/BUILD_INFO.txt
+          echo "pr=${PR}"              >> out/BUILD_INFO.txt
+          echo "commit=${GITHUB_SHA}"  >> out/BUILD_INFO.txt
+          echo "run=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" >> out/BUILD_INFO.txt
+          for f in dm/gfx/vk_android/vka_exec.c dm/gfx/vk_android/vka_depthcopy_spv.h; do
+            echo "$(sha256sum "src/$f")" >> out/BUILD_INFO.txt
+          done
+          if [ -f build/libnxhost.so ]; then
+            cp build/libnxhost.so out/libnxhost.so
+            echo "so=ok"             >> out/BUILD_INFO.txt
+            echo "so_bytes=$(wc -c < out/libnxhost.so)" >> out/BUILD_INFO.txt
+            echo "$(sha256sum out/libnxhost.so)"        >> out/BUILD_INFO.txt
+            file out/libnxhost.so                        >> out/BUILD_INFO.txt 2>&1 || true
+          else
+            echo "so=missing"        >> out/BUILD_INFO.txt
+            { echo "===== configure.log (tail) ====="; tail -80 configure.log 2>/dev/null || true;
+              echo "===== build.log (tail) =====";     tail -200 build.log 2>/dev/null || true; } > out/BUILD_FAILED.txt
+          fi
+          df -h / | tail -1
+
+      - name: Publish back to branch [skip ci]
+        if: always()
+        run: |
+          set -euo pipefail
+          git config user.name  "hbuild-bot"
+          git config user.email "hbuild-bot@users.noreply.github.com"
+          git add -f out
+          if git diff --cached --quiet; then echo "nothing to publish"; exit 0; fi
+          git commit -m "ci: publish build output [skip ci]"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
