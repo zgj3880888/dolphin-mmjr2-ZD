@@ -1,0 +1,13 @@
+ref=v0.1.9-1
+commit=cfbfb2969dfb272c78e5ae21a15969eab12074a7
+run=https://github.com/zgj3880888/dolphin-mmjr2-ZD/actions/runs/47516492664
+4c80d14d2112e17cc5040b6d439434b68a33ca83b10525d722a03831168a06ef  src/dm/gfx/vk_android/vka_exec.c
+6759ade90a0c01baa693395404c4f966235834c1db448fec1c8844ea73340042  src/dm/gfx/vk_android/vka_depthcopy_spv.h
+33fe2f3e5579e8adb9c8dcdf4ce6851e4cf4c17517f09edb469417580da3e0fa  src/dm/gfx/vk_android/vka.h
+cab6ea832bfe9557bca1479224132a840680f1f8dfb1dfeb7ae0921ddd29735c  src/dm/gfx/vk_android/vka_tex.c
+487f221dabb4a27a17599a22b11d3cccdffd6191c9027f34b3e55af259ed8844  src/dm/gfx/nvn/hle_nvn.c
+57137e202093fe60d55b1368625254827f7020337e9fb5b7b34072c2953a0fdd  src/dm/gfx/nvn/nvn_obj.h
+so=ok
+so_bytes=8221312
+620a73b34224ae0917d130ea0953f4cf6cddc5724130864ce9b7170c3217b973  out/libnxhost.so
+out/libnxhost.so: ELF 64-bit LSB shared object, ARM aarch64, version 1 (SYSV), dynamically linked, BuildID[sha1]=1cdcc66c0ea2de4070b6699d2e0311b684c1e034, stripped
