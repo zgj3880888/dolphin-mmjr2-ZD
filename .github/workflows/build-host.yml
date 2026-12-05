@@ -1,16 +1,24 @@
-# Cloud build of peanuts' libnxhost.so with PR #1362's multisample depth resolve.
+# Cloud build of peanuts' libnxhost.so with a hand-ported nvnCommandBufferResolveDepthBuffer.
 #
 # Why this repo: it is an empty scratch repo. The upstream source is not forked;
-# the job downloads a release tag from codeload, overwrites the two files the fix
-# lives in with the copies under patched/ (PR #1362 ported onto that tag's
-# vka_exec.c), then builds the generic host for arm64-v8a with the NDK.
+# the job downloads the release tag from codeload and overwrites the six files the
+# fix lives in with the copies under patched/, then builds the generic host for
+# arm64-v8a with the NDK.
 #
-# patched/vka_depthcopy_spv.h is PR #1362's header verbatim: it adds the
-# sampler2DMS fragment shader vka_depthresolve_frag next to vka_depthcopy_frag.
-# patched/vka_exec.c is that release's vka_exec.c with the PR's five hunks
-# applied by hand (key dcp_pipeline by (format, ms), use the MS shader, route a
-# multisample DEPTH -> single-sample DEPTH copy through t2t_depth_draw instead of
-# the old "depth resolve is not on Vulkan yet" stub).
+# The six patched files, relative to the tag:
+#   dm/gfx/vk_android/vka_exec.c          PR #1362's five hunks (MSAA DEPTH -> single-sample
+#                                         DEPTH copies drawn through t2t_depth_draw instead of the
+#                                         old "depth resolve is not on Vulkan yet" stub), plus the
+#                                         depth_resolve() that OP_RESOLVE_DEPTH calls
+#   dm/gfx/vk_android/vka_depthcopy_spv.h PR #1362's header verbatim: adds the sampler2DMS fragment
+#                                         shader vka_depthresolve_frag next to vka_depthcopy_frag
+#   dm/gfx/nvn/hle_nvn.c                  nvnCommandBufferResolveDepthBuffer, recorded as
+#                                         OP_RESOLVE_DEPTH (upstream had no implementation at all)
+#   dm/gfx/nvn/nvn_obj.h                  the OP_RESOLVE_DEPTH op number, before OP_COUNT_
+#   dm/gfx/vk_android/vka.h               vka_img.resolved, and vka_tex_depth_resolve_target's decl
+#   dm/gfx/vk_android/vka_tex.c           vka_tex_depth_resolve_target (the single-sample image the
+#                                         resolve draws into) and id_view binding it for a plain
+#                                         sampler2D of a resolved multisample depth target
 #
 # The result is committed back to this same branch instead of uploaded as an
 # artifact, because artifact downloads need authentication while repository
@@ -67,19 +75,38 @@ jobs:
       - name: Apply the patched files
         run: |
           set -euo pipefail
-          a=src/dm/gfx/vk_android/vka_exec.c
-          b=src/dm/gfx/vk_android/vka_depthcopy_spv.h
-          echo "upstream vka_exec.c      $(wc -c < $a) $(sha256sum $a | cut -d' ' -f1)"
-          echo "upstream depthcopy_spv.h $(wc -c < $b) $(sha256sum $b | cut -d' ' -f1)"
-          cp patched/vka_exec.c "$a"
-          cp patched/vka_depthcopy_spv.h "$b"
-          echo "patched  vka_exec.c      $(wc -c < $a) $(sha256sum $a | cut -d' ' -f1)"
-          echo "patched  depthcopy_spv.h $(wc -c < $b) $(sha256sum $b | cut -d' ' -f1)"
-          # The fix must be present in both, and the old stub must be gone.
-          test "$(grep -c 'vka_depthresolve_frag' $a)" -eq 1
-          test "$(grep -c 'vka_depthresolve_frag' $b)" -eq 1
-          test "$(grep -c 'depth resolve is not on Vulkan yet' $a)" -eq 0
-          test "$(grep -c 'dcp_pipeline(d->f.vk, is_ms)' $a)" -eq 1
+          VK=src/dm/gfx/vk_android
+          NV=src/dm/gfx/nvn
+          pairs=(
+            "vka_exec.c:$VK/vka_exec.c"
+            "vka_depthcopy_spv.h:$VK/vka_depthcopy_spv.h"
+            "vka.h:$VK/vka.h"
+            "vka_tex.c:$VK/vka_tex.c"
+            "hle_nvn.c:$NV/hle_nvn.c"
+            "nvn_obj.h:$NV/nvn_obj.h"
+          )
+          for p in "${pairs[@]}"; do
+            f=${p%%:*}; d=${p#*:}
+            echo "upstream $f $(wc -c < "$d") $(sha256sum "$d" | cut -d' ' -f1)"
+            cp "patched/$f" "$d"
+            echo "patched  $f $(wc -c < "$d") $(sha256sum "$d" | cut -d' ' -f1)"
+          done
+
+          # Guards: the resolve must be recorded, dispatched, drawn and bound, and
+          # the release's stub must be gone. Any missing piece builds a host that
+          # silently does nothing, so the job fails here instead.
+          test "$(grep -c 'OP_RESOLVE_DEPTH' $NV/nvn_obj.h)" -ge 1
+          test "$(grep -c 'OP_RESOLVE_DEPTH' $NV/hle_nvn.c)" -ge 1
+          test "$(grep -c 'nvnCommandBufferResolveDepthBuffer' $NV/hle_nvn.c)" -ge 1
+          test "$(grep -c 'OP_RESOLVE_DEPTH' $VK/vka_exec.c)" -ge 2
+          test "$(grep -c 'depth_resolve' $VK/vka_exec.c)" -ge 3
+          test "$(grep -c 'vka_depthresolve_frag' $VK/vka_exec.c)" -ge 1
+          test "$(grep -c 'vka_depthresolve_frag' $VK/vka_depthcopy_spv.h)" -ge 1
+          test "$(grep -c 'depth resolve is not on Vulkan yet' $VK/vka_exec.c)" -eq 0
+          test "$(grep -c 'dcp_pipeline(d->f.vk, is_ms)' $VK/vka_exec.c)" -eq 1
+          test "$(grep -c 'struct vka_img \*resolved' $VK/vka.h)" -eq 1
+          test "$(grep -c 'vka_tex_depth_resolve_target' $VK/vka.h)" -ge 1
+          test "$(grep -c 'vka_tex_depth_resolve_target' $VK/vka_tex.c)" -ge 1
           echo "guards ok"
 
       - name: Install NDK r27c
@@ -133,12 +160,15 @@ jobs:
       - name: Collect
         if: always()
         run: |
+          set -euo pipefail
           mkdir -p out
           {
             echo "ref=${REF}"
             echo "commit=${GITHUB_SHA}"
             echo "run=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
-            for f in dm/gfx/vk_android/vka_exec.c dm/gfx/vk_android/vka_depthcopy_spv.h; do
+            for f in dm/gfx/vk_android/vka_exec.c dm/gfx/vk_android/vka_depthcopy_spv.h \
+                     dm/gfx/vk_android/vka.h dm/gfx/vk_android/vka_tex.c \
+                     dm/gfx/nvn/hle_nvn.c dm/gfx/nvn/nvn_obj.h; do
               echo "$(sha256sum "src/$f")"
             done
           } > out/BUILD_INFO.txt

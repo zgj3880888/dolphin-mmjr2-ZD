@@ -1209,6 +1209,21 @@ static int t2t_depth_draw(vka_img *s, vka_img *d, VkImageSubresourceLayers ss, V
     // PEANUTS(upstream-candidate) end
     return 1;
 }
+// PEANUTS(upstream-candidate): nvnCommandBufferResolveDepthBuffer (hle_nvn.c, OP_RESOLVE_DEPTH). The depth target the last SetRenderTargets bound is resolved into its
+// single-sample image (vka_tex.c vka_tex_depth_resolve_target) by the same full-viewport sampler2DMS draw a scaled depth copy uses, and a non-multisample sample of that
+// target binds the resolved image from then on (vka_tex.c id_view). Nothing is done for a single-sample target (there is nothing to resolve: that is Ys X, which the
+// recorder's earlier comment came from) or before any SetRenderTargets bound a depth target. Mortal Kombat 1 resolves its 4x depth about once a frame, before the effects
+// that fade by depth draw (Kano's eye laser, a Kameo's flame hands): without it they read a depth of zero and were invisible whole
+static void depth_resolve(void) {
+    if (!g_cb || !S.has_rt || !S.rt.depth) return;
+    vka_img *s = vka_tex_get(S.rt.depth, g_cb);
+    if (!s || s->samples <= 1 || s->aspect != VK_IMAGE_ASPECT_DEPTH_BIT) return;
+    vka_rp_end();   // the depth is written by the pass that just ran: it ends before the resolve reads it
+    vka_img *d = vka_tex_depth_resolve_target(s, g_cb);
+    if (!d) return;
+    VkImageSubresourceLayers sl = {VK_IMAGE_ASPECT_DEPTH_BIT, 0, 0, s->layers};
+    if (t2t_depth_draw(s, d, sl, sl, 0, 0, (int)s->w, (int)s->h, (VkRect2D){{0, 0}, {s->w, s->h}})) s->resolved = d;
+}
 static void copy_t2t(const p_copy_t2t *c) {
     if (!c->src || !c->dst) return;
     vka_img *s = vka_tex_get_src(c->src, g_cb), *d = vka_tex_get(c->dst, g_cb);   // PEANUTS: the source is read (vka_tex_get_src)
@@ -1748,6 +1763,7 @@ static int exec(const uint8_t *p, int depth) {   // 1: parked at a wait (g_pk ho
                          if (vka_memu_on()) { vka_memu_bar_met(bar_kept); if (!bar_kept) g_memu_cover = 0; }   // (the batch's entries past a barrier not taken in the pass go: vka_memu_draw.inc)
                          break;
         case OP_CLEAR_COLOR: case OP_CLEAR_DS: break;   // the pass is ended by the next draw over other targets, or the clear (vka_rp_clear)
+        case OP_RESOLVE_DEPTH: break;   // PEANUTS(upstream-candidate): depth_resolve ends the pass itself, so that the depth it reads is complete
         default: if (g_cb && !vka_state_op(&S.d, h.op, a)) vka_rp_end(); else if (!g_cb) vka_state_op(&S.d, h.op, a); break;
         }
         switch (h.op) {
@@ -1791,6 +1807,7 @@ static int exec(const uint8_t *p, int depth) {   // 1: parked at a wait (g_pk ho
         case OP_COPY_B2B: mdx_write(); if (g_cb) { uint64_t s_, d, n; memcpy(&s_, a, 8); memcpy(&d, (const uint8_t *)a + 8, 8); memcpy(&n, (const uint8_t *)a + 16, 8); vka_rw_pre(g_cb); buf_copy(s_, d, n); vka_barrier(g_cb); vka_rw_point(g_cb, 'c', 0, s_, d); } break;
         case OP_UPDATE_UB: mdx_write(); g_n_ub++; if (g_cb) { uint64_t d, n; memcpy(&d, a, 8); memcpy(&n, (const uint8_t *)a + 8, 8); if (!vka_rp_ub_defer(d, n, (const uint8_t *)a + 16)) { vka_rp_end(); vka_ub_flush(); vka_disp_settle(g_cb); /* PEANUTS: flush outside-pass UBs and settle dispatches before fallback */ vka_rw_pre(g_cb); buf_update((const uint8_t *)a + 16, d, n); vka_barrier(g_cb); vka_rw_point(g_cb, 'u', 0, n, d); } } break;
         case OP_SET_RT: S.rt = *(const p_set_rt *)a; S.has_rt = 1; break;
+        case OP_RESOLVE_DEPTH: depth_resolve(); break;   // PEANUTS(upstream-candidate): resolves the depth target this SET_RT bound, so after it
         case OP_SCISSOR: S.sc = *(const p_scissor *)a; S.has_sc = 1; break;
         case OP_COPY_STRIDE: { const p_copy_stride *cs = a; if (cs->image) S.copy_img_stride = cs->stride; else S.copy_stride = cs->stride; break; }
         case OP_CLEAR_COLOR: if (!S.rc_skip && g_cb) clear_color(a); break;

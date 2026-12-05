@@ -1,9 +1,0 @@
-ref=v0.1.9-1
-commit=6e6425fe96a7d6a295eb3b6d4daff919e37eab6e
-run=https://github.com/zgj3880888/dolphin-mmjr2-ZD/actions/runs/47512916303
-a63f30bcb84fd67cb0337193995deb35d2f97dd1e4f6ad749eb7df4d1a7c565d  src/dm/gfx/vk_android/vka_exec.c
-6759ade90a0c01baa693395404c4f966235834c1db448fec1c8844ea73340042  src/dm/gfx/vk_android/vka_depthcopy_spv.h
-so=ok
-so_bytes=8219344
-e362cf88881908d88e4f3846e81f9595dcd9d09c05c3f274437ac59f78d0bcdb  out/libnxhost.so
-out/libnxhost.so: ELF 64-bit LSB shared object, ARM aarch64, version 1 (SYSV), dynamically linked, BuildID[sha1]=ecf75c1a9a47d7d8950c56fa23ccd9d87af2a085, stripped
