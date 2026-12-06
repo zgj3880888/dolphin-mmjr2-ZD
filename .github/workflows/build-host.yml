@@ -112,6 +112,11 @@ jobs:
           test "$(grep -c 'struct vka_img \*resolved' $VK/vka.h)" -eq 1
           test "$(grep -c 'vka_tex_depth_resolve_target' $VK/vka.h)" -ge 1
           test "$(grep -c 'vka_tex_depth_resolve_target' $VK/vka_tex.c)" -ge 1
+          # PR #1874: the pool slots of an image swapped mid-submission are rewritten now, not at the next submission's prepare
+          test "$(grep -c 'rewrite_pool_slots_now' $VK/vka_tex.c)" -ge 4
+          test "$(grep -c 'if (r == 2) im->holds++' $VK/vka_tex.c)" -eq 1
+          test "$(grep -c 'if (ok == 2) rewrite_pool_slots_now' $VK/vka_tex.c)" -eq 1
+          test "$(grep -c 'if (owned == 2) rewrite_pool_slots_now' $VK/vka_tex.c)" -eq 1
           echo "guards ok"
 
       - name: Install NDK r27c
