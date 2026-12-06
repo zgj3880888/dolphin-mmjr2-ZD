@@ -1,13 +1,13 @@
 ref=v0.1.9-1
-commit=dc1514622a2a19cf0ac69648c9ecb8ff96443eec
-run=https://github.com/zgj3880888/dolphin-mmjr2-ZD/actions/runs/47523318177
+commit=4117b6a554b5891d3cc75ea82894914d1e7414c5
+run=https://github.com/zgj3880888/dolphin-mmjr2-ZD/actions/runs/47588269369
 a0a3728c5deda9d71e18591aa02613d3e0d323d6a98143ab4fa33f7f745242b9  src/dm/gfx/vk_android/vka_exec.c
 6759ade90a0c01baa693395404c4f966235834c1db448fec1c8844ea73340042  src/dm/gfx/vk_android/vka_depthcopy_spv.h
 33fe2f3e5579e8adb9c8dcdf4ce6851e4cf4c17517f09edb469417580da3e0fa  src/dm/gfx/vk_android/vka.h
-ab0e1dc8bc5184bfb23df5df8c647504d574ec5aedbe88151945192ad302f94d  src/dm/gfx/vk_android/vka_tex.c
+3aa5cdd72abb5df448b06cac2f276f42f33023690f7ffad4b6e47d22ab0025ad  src/dm/gfx/vk_android/vka_tex.c
 487f221dabb4a27a17599a22b11d3cccdffd6191c9027f34b3e55af259ed8844  src/dm/gfx/nvn/hle_nvn.c
 57137e202093fe60d55b1368625254827f7020337e9fb5b7b34072c2953a0fdd  src/dm/gfx/nvn/nvn_obj.h
 so=ok
-so_bytes=8221968
-a79077ceb1aa32097cdd188d829f2036f69e6fc623bff652aafe2311c6919ab8  out/libnxhost.so
-out/libnxhost.so: ELF 64-bit LSB shared object, ARM aarch64, version 1 (SYSV), dynamically linked, BuildID[sha1]=395d0c8a098acbef84a541e34947a9f4789d86a4, stripped
+so_bytes=8223552
+da1e09eee67037cdfdb9e36094373f8f9a30f6caf6ac3b7aff8937fc1991b9a7  out/libnxhost.so
+out/libnxhost.so: ELF 64-bit LSB shared object, ARM aarch64, version 1 (SYSV), dynamically linked, BuildID[sha1]=ee1f146af50164b22d8048c42aa51222f41a32b9, stripped
